@@ -27,11 +27,43 @@ pio run --target upload
 pio device monitor --baud 115200
 ```
 
-Expected startup output includes:
+## Serial output
+
+Every **250 ms** the board prints one line at **115200** baud. Example:
 
 ```text
-ADXL345 device ID: 0xE5
-Reading ADXL345 acceleration over SPI...
+raw x=    12 y=    -8 z=   256 | g x=   0.047 y=  -0.031 z=   0.998
 ```
 
-After that, the monitor prints raw axis values and approximate acceleration in g.
+**What the sensor measures:** how much the board is accelerated along its **X**, **Y**, and **Z** arrows. That is **not** compass direction or “which way am I facing” — only push/pull along each axis.
+
+| Part | Meaning |
+| --- | --- |
+| `raw x`, `raw y`, `raw z` | Same thing as numbers from the chip (good for logging or your own math) |
+| `g x`, `g y`, `g z` | Same values in **g** (multiples of Earth gravity). **1.0** ≈ as strong as gravity |
+
+Gravity always counts as acceleration too. So even when you hold the board still, you still see about **1 g** — it is not “zero when idle”.
+
+### Examples (rough values)
+
+**Board flat on a table, Z axis pointing up**
+
+```text
+g x≈0   g y≈0   g z≈+1.0
+```
+
+Gravity pulls along +Z. X and Y are near zero.
+
+**Same board, tilted 45°**
+
+```text
+g x≈0   g y≈0.7   g z≈0.7
+```
+
+Gravity is split between axes. The numbers changed because the board **tilted**, not because it sped across the table — but the sensor still reports **acceleration**, not a built-in “angle” field.
+
+**You shake the board**
+
+All three `g` values jump around. Now you see **tilt + real movement** mixed together.
+
+**Takeaway:** use `g` to see “how strong along each axis”. When still, that mostly shows **tilt vs gravity**. When moving, do not treat the numbers as pure orientation.
