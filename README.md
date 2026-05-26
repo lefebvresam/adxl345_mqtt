@@ -19,6 +19,32 @@ If your module pin order or ZY-ESP32 header order is different, edit the `PIN_AD
 
 Powering a sensor from GPIO pins is only suitable for a low-current breakout module. If readings are unstable, connect ADXL345 `VCC` to `3V3` and `GND` to `GND`, then remove or ignore the GPIO power pins in the sketch.
 
+## MQTT configuration
+
+1. Copy the template (first time only):
+
+   ```powershell
+   copy include\mqtt_config.example.h include\mqtt_config.h
+   ```
+
+2. Edit `include/mqtt_config.h`:
+
+   | Setting | Purpose |
+   | --- | --- |
+   | `WIFI_SSID`, `WIFI_PASSWORD` | Your Wi‑Fi network |
+   | `MQTT_BROKER`, `MQTT_PORT` | Broker address (e.g. `192.168.1.10`, port `1883`) |
+   | `MQTT_TOPIC` | Topic for each sample (default `home/sensor/adxl345`) |
+   | `MQTT_CLIENT_ID` | Unique client name on the broker |
+   | `MQTT_USER`, `MQTT_PASS` | Broker login; leave both empty if not needed |
+
+`include/mqtt_config.h` is gitignored so passwords stay local.
+
+Each sample is published as JSON on `MQTT_TOPIC`:
+
+```json
+{"raw":{"x":12,"y":-8,"z":256},"g":{"x":0.047,"y":-0.031,"z":0.998}}
+```
+
 ## Build, Upload, Monitor
 
 ```powershell
