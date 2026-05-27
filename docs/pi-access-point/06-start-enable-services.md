@@ -16,9 +16,11 @@ sudo rfkill unblock wifi || true
 ## 2) Start services
 
 ```bash
+sudo systemctl enable --now ap-wlan-setup
 sudo systemctl unmask hostapd 2>/dev/null || true
 sudo systemctl enable --now hostapd
 sudo systemctl enable --now dnsmasq
+sudo systemctl enable --now nftables
 ```
 
 ## 3) Check status and logs

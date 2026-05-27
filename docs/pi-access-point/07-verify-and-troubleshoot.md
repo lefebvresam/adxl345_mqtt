@@ -8,6 +8,7 @@ On the Pi:
 
 ```bash
 ip -br addr show wlan0
+systemctl is-active ap-wlan-setup hostapd dnsmasq nftables
 ```
 
 Expected to include:
@@ -83,7 +84,7 @@ On the Pi:
 
 ```bash
 ip route
-sysctl net.ipv4.ip_forward
+sudo /sbin/sysctl net.ipv4.ip_forward
 ```
 
 NAT checks:

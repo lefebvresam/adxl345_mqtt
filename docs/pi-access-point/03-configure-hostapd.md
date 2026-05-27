@@ -37,7 +37,7 @@ Important:
 Edit `/etc/default/hostapd` and set:
 
 ```text
-DAEMON_CONF="/etc/hostapd/hostapd.conf"
+DAEMON_CONF=/etc/hostapd/hostapd.conf
 ```
 
 Command to do it interactively:

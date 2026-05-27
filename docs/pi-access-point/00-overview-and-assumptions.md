@@ -9,6 +9,7 @@ This guide is written for:
 - **AP interface**: `wlan0` provides the new Wi‑Fi network for IoT devices
 - **Mode**: **NAT/router mode** (IoT devices are on their own subnet behind the Pi)
 - **Security**: **WPA2-PSK**
+- **Applied on this Pi**: Debian 12 (Bookworm), NetworkManager active
 - **IoT subnet**: `192.168.50.0/24`
   - Pi AP IP: `192.168.50.1`
   - DHCP range: `192.168.50.50` – `192.168.50.200`
@@ -28,13 +29,19 @@ This guide is written for:
 - `01-preflight-checks.md`
 - `02-install-packages.md`
 - `03-configure-hostapd.md`
-- `04-configure-dnsmasq.md`
+- `04-configure-dnsmasq-and-static-ip.md`
 - `05-enable-forwarding-and-nat.md`
 - `06-start-enable-services.md`
 - `07-verify-and-troubleshoot.md`
 - `08-rollback.md`
+- `09-applied-steps-on-pi.md`
 
 ## Placeholders used in commands
 - `<SSID>`: your AP Wi‑Fi name (e.g. `iot-ap`)
 - `<WPA2_PASSWORD>`: WPA2 passphrase (8+ chars; use 12–63)
+
+## Values applied in this run
+- SSID: `PiVives`
+- WPA2 password: `[REDACTED]`
+- Country code: `BE`
 

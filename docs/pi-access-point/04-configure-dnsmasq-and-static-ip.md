@@ -15,6 +15,7 @@ command -v nmcli && nmcli -t -f RUNNING general
 Use **one** of the sections below:
 - If `dhcpcd` is active → use **Option A**
 - If NetworkManager is active and you use `nmcli` → use **Option B**
+- If NetworkManager is active but `hostapd` manages `wlan0` directly → use **Option C** (this is what was applied on the target Pi)
 
 ## Option A — Static IP using `dhcpcd` (common on Raspberry Pi OS)
 
@@ -56,6 +57,51 @@ sudo nmcli connection up "<CONN>"
 ```
 
 If you haven’t created an AP connection yet, you can still proceed; `hostapd` will manage the radio, while the IP on `wlan0` must remain `192.168.50.1/24`.
+
+## Option C — NetworkManager active, but `wlan0` handled by `hostapd` (applied setup)
+
+1) Mark `wlan0` unmanaged in NetworkManager:
+
+```bash
+sudo tee /etc/NetworkManager/conf.d/99-unmanaged-wlan0.conf > /dev/null <<'EOF'
+[keyfile]
+unmanaged-devices=interface-name:wlan0
+EOF
+sudo systemctl restart NetworkManager
+```
+
+2) Create a small one-shot service that always sets AP IP on boot:
+
+```bash
+sudo tee /usr/local/sbin/ap-wlan-setup.sh > /dev/null <<'EOF'
+#!/bin/sh
+set -eu
+ip link set wlan0 up
+ip addr flush dev wlan0
+ip addr add 192.168.50.1/24 dev wlan0
+EOF
+sudo chmod +x /usr/local/sbin/ap-wlan-setup.sh
+```
+
+```bash
+sudo tee /etc/systemd/system/ap-wlan-setup.service > /dev/null <<'EOF'
+[Unit]
+Description=Configure wlan0 IP for AP mode
+After=network-pre.target
+Before=hostapd.service dnsmasq.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ap-wlan-setup.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now ap-wlan-setup
+```
 
 ## 2) Configure `dnsmasq`
 

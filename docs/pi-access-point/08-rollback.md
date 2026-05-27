@@ -5,6 +5,7 @@ If you need to undo the AP and return the Pi to its previous networking behavior
 ## 1) Stop and disable services
 
 ```bash
+sudo systemctl disable --now ap-wlan-setup || true
 sudo systemctl disable --now hostapd || true
 sudo systemctl disable --now dnsmasq || true
 ```
@@ -38,13 +39,23 @@ sudo nmcli connection modify "<CONN>" ipv4.method auto ipv4.addresses "" ipv4.ga
 sudo nmcli connection up "<CONN>"
 ```
 
+If you used the unmanaged+service approach:
+
+```bash
+sudo rm -f /etc/NetworkManager/conf.d/99-unmanaged-wlan0.conf
+sudo rm -f /etc/systemd/system/ap-wlan-setup.service
+sudo rm -f /usr/local/sbin/ap-wlan-setup.sh
+sudo systemctl daemon-reload
+sudo systemctl restart NetworkManager
+```
+
 ## 4) Disable IP forwarding
 
 Remove the sysctl file:
 
 ```bash
 sudo rm -f /etc/sysctl.d/99-iot-ap.conf
-sudo sysctl -w net.ipv4.ip_forward=0
+sudo /sbin/sysctl -w net.ipv4.ip_forward=0
 ```
 
 ## 5) Remove NAT rules
