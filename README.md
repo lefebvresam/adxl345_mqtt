@@ -93,3 +93,9 @@ Gravity is split between axes. The numbers changed because the board **tilted**,
 All three `g` values jump around. Now you see **tilt + real movement** mixed together.
 
 **Takeaway:** use `g` to see “how strong along each axis”. When still, that mostly shows **tilt vs gravity**. When moving, do not treat the numbers as pure orientation.
+
+## Raspberry Pi Wi‑Fi Access Point (IoT) docs
+
+If you want a Raspberry Pi to expose an **IoT access point** (SSID) and provide **internet access** to connected devices (NAT/router mode), see:
+
+- `docs/pi-access-point/00-overview-and-assumptions.md`
