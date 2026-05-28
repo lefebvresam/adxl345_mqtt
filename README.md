@@ -45,12 +45,40 @@ Each sample is published as JSON on `MQTT_TOPIC`:
 {"raw":{"x":12,"y":-8,"z":256},"g":{"x":0.047,"y":-0.031,"z":0.998}}
 ```
 
-## Build, Upload, Monitor
+## Build, Upload, Monitor (cmd + local venv)
 
-```powershell
-pio run
-pio run --target upload
-pio device monitor --baud 115200
+Use Command Prompt (`cmd`) from the project root:
+
+```bat
+cd /d C:\D\mqtt
+py -m venv .venv
+.venv\Scripts\activate.bat
+python -m pip install -U pip platformio
+```
+
+Build:
+
+```bat
+python -m platformio run
+```
+
+Upload (`COM5` example):
+
+```bat
+python -m platformio run -t upload --upload-port COM5
+```
+
+For this ZY board you usually must hold `BOOT` during upload:
+
+1. Hold the `BOOT` button.
+2. Run the upload command.
+3. Keep holding `BOOT` while `Connecting.....` is shown.
+4. Release `BOOT` when `Writing at 0x...` appears.
+
+Monitor serial output:
+
+```bat
+python -m platformio device monitor -b 115200 --port COM5
 ```
 
 ## Serial output
