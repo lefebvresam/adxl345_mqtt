@@ -18,6 +18,8 @@ constexpr uint8_t SPI_MULTI_BYTE = 0x40;
 constexpr float kScaleGPerLsb = 0.0039f;
 constexpr unsigned long kSampleIntervalMs = 250;
 constexpr unsigned long kReconnectIntervalMs = 5000;
+constexpr unsigned long kWifiConnectTimeoutMs = 60000;
+constexpr unsigned long kWifiDhcpGraceMs = 45000;
 
 // Pin map: ESP32 / ADXL345 (SPI 4-wire). GND is board GND, not a GPIO.
 constexpr int PIN_ADXL_VCC = 13;   // D13 -> ADXL VCC (or use 3V3 for stable power).
@@ -35,6 +37,94 @@ PubSubClient mqttClient(wifiClient);
 
 unsigned long lastWifiAttemptMs = 0;
 unsigned long lastMqttAttemptMs = 0;
+unsigned long wifiAssociatedAtMs = 0;
+wl_status_t lastWifiStatus = WL_IDLE_STATUS;
+bool wifiStaAssociated = false;
+bool hasPreferredAp = false;
+uint8_t preferredBssid[6] = {0};
+int32_t preferredChannel = 0;
+
+const char* wifiStatusToString(wl_status_t status) {
+  switch (status) {
+    case WL_NO_SHIELD:
+      return "NO_SHIELD";
+    case WL_IDLE_STATUS:
+      return "IDLE";
+    case WL_NO_SSID_AVAIL:
+      return "NO_SSID";
+    case WL_SCAN_COMPLETED:
+      return "SCAN_COMPLETED";
+    case WL_CONNECTED:
+      return "CONNECTED";
+    case WL_CONNECT_FAILED:
+      return "CONNECT_FAILED";
+    case WL_CONNECTION_LOST:
+      return "CONNECTION_LOST";
+    case WL_DISCONNECTED:
+      return "DISCONNECTED";
+    default:
+      return "UNKNOWN";
+  }
+}
+
+void onWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    wifiStaAssociated = false;
+    Serial.printf("WiFi event: STA_DISCONNECTED reason=%d\r\n",
+                  static_cast<int>(info.wifi_sta_disconnected.reason));
+  } else if (event == ARDUINO_EVENT_WIFI_STA_CONNECTED) {
+    wifiStaAssociated = true;
+    wifiAssociatedAtMs = millis();
+    Serial.println("WiFi event: STA_CONNECTED (waiting for DHCP...)");
+  } else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+    wifiStaAssociated = false;
+    Serial.printf("WiFi event: GOT_IP %s\r\n", WiFi.localIP().toString().c_str());
+  }
+}
+
+void printWifiDiagnostics() {
+  Serial.printf("ESP32 STA MAC: %s\r\n", WiFi.macAddress().c_str());
+  Serial.println("Scanning nearby WiFi networks...");
+
+  const int networkCount = WiFi.scanNetworks(false, true);
+  Serial.printf("WiFi scan found %d network(s)\r\n", networkCount);
+
+  bool targetFound = false;
+  int bestTargetRssi = -127;
+  for (int i = 0; i < networkCount; ++i) {
+    const String ssid = WiFi.SSID(i);
+    const int32_t rssi = WiFi.RSSI(i);
+    const int32_t channel = WiFi.channel(i);
+    const wifi_auth_mode_t enc = WiFi.encryptionType(i);
+    Serial.printf("  [%d] SSID=%s CH=%d RSSI=%d ENC=%d\r\n", i, ssid.c_str(), channel, rssi,
+                  static_cast<int>(enc));
+    if (ssid == WIFI_SSID) {
+      targetFound = true;
+      Serial.printf("  -> Target SSID '%s' is visible on channel %d (RSSI %d)\r\n", WIFI_SSID,
+                    channel, rssi);
+      if (rssi > bestTargetRssi) {
+        const uint8_t* bssid = WiFi.BSSID(i);
+        if (bssid != nullptr) {
+          memcpy(preferredBssid, bssid, sizeof(preferredBssid));
+          preferredChannel = channel;
+          hasPreferredAp = true;
+          bestTargetRssi = rssi;
+        }
+      }
+    }
+  }
+
+  if (!targetFound) {
+    Serial.printf("  -> Target SSID '%s' not seen in scan\r\n", WIFI_SSID);
+    hasPreferredAp = false;
+    preferredChannel = 0;
+  } else if (hasPreferredAp) {
+    Serial.printf("  -> Using target BSSID %02X:%02X:%02X:%02X:%02X:%02X on CH %d\r\n",
+                  preferredBssid[0], preferredBssid[1], preferredBssid[2], preferredBssid[3],
+                  preferredBssid[4], preferredBssid[5], static_cast<int>(preferredChannel));
+  }
+  WiFi.scanDelete();
+}
 
 uint8_t readRegister(uint8_t reg) {
   adxlSpi.beginTransaction(adxlSpiSettings);
@@ -81,6 +171,17 @@ void setupAdxl345() {
 
 bool mqttAuthEnabled() { return MQTT_USER[0] != '\0'; }
 
+void beginWifiAssociation() {
+  wifiStaAssociated = false;
+  if (hasPreferredAp && preferredChannel > 0) {
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD, preferredChannel);
+  } else {
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  }
+  lastWifiAttemptMs = millis();
+  lastWifiStatus = WL_IDLE_STATUS;
+}
+
 void connectWifi() {
   if (WiFi.status() == WL_CONNECTED) {
     return;
@@ -88,24 +189,52 @@ void connectWifi() {
 
   Serial.printf("WiFi connecting to %s...\r\n", WIFI_SSID);
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  lastWifiAttemptMs = millis();
+  WiFi.persistent(false);
+  WiFi.setAutoReconnect(true);
+  beginWifiAssociation();
+}
+
+bool wifiWaitingForDhcp(unsigned long now) {
+  if (!wifiStaAssociated) {
+    return false;
+  }
+  return (now - wifiAssociatedAtMs) < kWifiDhcpGraceMs;
 }
 
 void serviceWifi() {
-  if (WiFi.status() == WL_CONNECTED) {
+  const wl_status_t status = WiFi.status();
+  if (status == WL_CONNECTED) {
+    if (lastWifiStatus != WL_CONNECTED) {
+      Serial.printf("WiFi connected, IP %s\r\n", WiFi.localIP().toString().c_str());
+    }
+    lastWifiStatus = status;
     return;
   }
 
   const unsigned long now = millis();
-  if (now - lastWifiAttemptMs < kReconnectIntervalMs) {
+  const bool attemptTimedOut = (now - lastWifiAttemptMs) >= kWifiConnectTimeoutMs;
+  const bool retryWindowOpen = (now - lastWifiAttemptMs) >= kReconnectIntervalMs;
+  const bool hardFailure = status == WL_NO_SSID_AVAIL || status == WL_CONNECT_FAILED ||
+                           status == WL_CONNECTION_LOST;
+
+  if (status != lastWifiStatus) {
+    Serial.printf("WiFi status: %s\r\n", wifiStatusToString(status));
+    lastWifiStatus = status;
+  }
+
+  if (wifiWaitingForDhcp(now)) {
     return;
   }
 
-  Serial.println("WiFi reconnecting...");
-  WiFi.disconnect();
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  lastWifiAttemptMs = now;
+  if (!retryWindowOpen && !hardFailure) {
+    return;
+  }
+
+  if (hardFailure || attemptTimedOut) {
+    Serial.println("WiFi reconnecting...");
+    WiFi.disconnect(true, false);
+    beginWifiAssociation();
+  }
 }
 
 void connectMqtt() {
@@ -185,6 +314,10 @@ void setup() {
   setupAdxl345();
   Serial.println("Reading ADXL345 acceleration over SPI...");
 
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  WiFi.onEvent(onWiFiEvent);
+  printWifiDiagnostics();
   connectWifi();
   while (WiFi.status() != WL_CONNECTED) {
     delay(500);
@@ -192,17 +325,10 @@ void setup() {
     serviceWifi();
   }
   Serial.println();
-  Serial.printf("WiFi connected, IP %s\r\n", WiFi.localIP().toString().c_str());
+  Serial.printf("WiFi ready, IP %s\r\n", WiFi.localIP().toString().c_str());
 
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
   mqttClient.setBufferSize(sizeof(char) * 160);
-  connectMqtt();
-  while (!mqttClient.connected()) {
-    delay(500);
-    Serial.print(".");
-    serviceMqtt();
-  }
-  Serial.println();
 }
 
 void loop() {
